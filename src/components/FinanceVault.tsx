@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   TrendingUp, 
@@ -16,7 +16,10 @@ import {
   X,
   Plus,
   AlertCircle,
-  CheckCircle2
+  CheckCircle2,
+  LogIn,
+  LogOut,
+  CalendarCheck
 } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import { 
@@ -29,16 +32,17 @@ import {
   ResponsiveContainer,
   Cell
 } from 'recharts';
+import { db, collection, addDoc, onSnapshot, query, where, orderBy, useAuth, loginWithGoogle, logout } from '../firebase';
 
 interface Transaction {
   id: string;
-  title: string;
-  memberName?: string;
-  description?: string;
-  date: string;
-  amount: number;
   type: 'in' | 'out';
+  amount: number;
   category: string;
+  date: string;
+  title: string;
+  description?: string;
+  uid: string;
 }
 
 interface BudgetItem {
@@ -48,14 +52,8 @@ interface BudgetItem {
 }
 
 export const FinanceVault: React.FC = () => {
-  const [transactions, setTransactions] = useState<Transaction[]>([
-    { id: '1', title: "Ahmad Fauzi — Iuran Bulanan", date: "2024-05-12T14:20:00", amount: 250000, type: "in", category: "Iuran" },
-    { id: '2', title: "Sewa Server Cloud", date: "2024-05-10T09:15:00", amount: 1200000, type: "out", category: "Biaya Operasional" },
-    { id: '3', title: "Siti Aminah — Iuran Bulanan", date: "2024-05-08T18:45:00", amount: 250000, type: "in", category: "Iuran" },
-    { id: '4', title: "Donasi Alumni — Reuni", date: "2024-05-05T10:00:00", amount: 5000000, type: "in", category: "Iuran" },
-    { id: '5', title: "Konsumsi Rapat Pengurus", date: "2024-05-02T16:30:00", amount: 450000, type: "out", category: "Biaya Operasional" },
-  ]);
-
+  const { user, role, loading: authLoading } = useAuth();
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
@@ -68,10 +66,81 @@ export const FinanceVault: React.FC = () => {
     autoRemind: true
   });
   const [newTx, setNewTx] = useState({ title: '', memberName: '', description: '', amount: '', category: 'Iuran' });
+  const [filterRange, setFilterRange] = useState<'all' | 'this-month' | 'this-year' | 'last-year' | 'custom'>('all');
+  const [customRange, setCustomRange] = useState({ start: '', end: '' });
+
+  const handleFirestoreError = (error: any, operationType: string, path: string | null) => {
+    const errInfo = {
+      error: error?.message || String(error),
+      operationType,
+      path,
+      authInfo: {
+        userId: user?.uid,
+        email: user?.email,
+        emailVerified: user?.emailVerified,
+        isAnonymous: user?.isAnonymous,
+        tenantId: user?.tenantId,
+        providerInfo: user?.providerData.map(provider => ({
+          providerId: provider.providerId,
+          displayName: provider.displayName,
+          email: provider.email,
+          photoUrl: provider.photoURL
+        })) || []
+      }
+    };
+    console.error('Firestore Error:', JSON.stringify(errInfo));
+  };
+
+  useEffect(() => {
+    if (!user) {
+      setTransactions([]);
+      return;
+    }
+
+    const q = query(
+      collection(db, 'transactions'),
+      where('uid', '==', user.uid),
+      orderBy('date', 'desc')
+    );
+
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      const data = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      })) as Transaction[];
+      setTransactions(data);
+    }, (error) => {
+      handleFirestoreError(error, 'list', 'transactions');
+    });
+
+    return unsubscribe;
+  }, [user]);
+
+  const filteredTransactions = useMemo(() => {
+    const now = new Date();
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const startOfYear = new Date(now.getFullYear(), 0, 1);
+    const startOfLastYear = new Date(now.getFullYear() - 1, 0, 1);
+    const endOfLastYear = new Date(now.getFullYear() - 1, 11, 31, 23, 59, 59);
+
+    return transactions.filter(t => {
+      const txDate = new Date(t.date);
+      if (filterRange === 'this-month') return txDate >= startOfMonth;
+      if (filterRange === 'this-year') return txDate >= startOfYear;
+      if (filterRange === 'last-year') return txDate >= startOfLastYear && txDate <= endOfLastYear;
+      if (filterRange === 'custom') {
+        const start = customRange.start ? new Date(customRange.start) : new Date(0);
+        const end = customRange.end ? new Date(customRange.end) : new Date();
+        end.setHours(23, 59, 59, 999);
+        return txDate >= start && txDate <= end;
+      }
+      return true;
+    });
+  }, [transactions, filterRange, customRange]);
 
   const stats = useMemo(() => {
-    const totalIn = transactions.filter(t => t.type === 'in').reduce((acc, t) => acc + t.amount, 0);
-    const totalOut = transactions.filter(t => t.type === 'out').reduce((acc, t) => acc + t.amount, 0);
+    const totalIn = filteredTransactions.filter(t => t.type === 'in').reduce((acc, t) => acc + t.amount, 0);
+    const totalOut = filteredTransactions.filter(t => t.type === 'out').reduce((acc, t) => acc + t.amount, 0);
     const balance = totalIn - totalOut;
     const growth = totalIn > 0 ? ((totalIn - totalOut) / totalIn) * 100 : 0;
     
@@ -82,36 +151,38 @@ export const FinanceVault: React.FC = () => {
       growth: growth.toFixed(1),
       outflowPercent: totalIn > 0 ? ((totalOut / totalIn) * 100).toFixed(1) : "0"
     };
-  }, [transactions]);
+  }, [filteredTransactions]);
 
   const chartData = useMemo(() => {
-    // Group by week or month - for demo we'll just use the last few transactions
-    const categories = ['Iuran', 'Biaya Operasional'];
+    const categories = Array.from(new Set(filteredTransactions.map(t => t.category)));
     return categories.map(cat => ({
       name: cat,
-      value: transactions.filter(t => t.category === cat).reduce((acc, t) => acc + t.amount, 0)
+      value: filteredTransactions.filter(t => t.category === cat).reduce((acc, t) => acc + t.amount, 0)
     }));
-  }, [transactions]);
+  }, [filteredTransactions]);
 
-  const handleAddTransaction = (e: React.FormEvent) => {
+  const handleAddTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user) return;
     if (modalType === 'in' && (!newTx.memberName || !newTx.description || !newTx.amount)) return;
     if (modalType === 'out' && (!newTx.title || !newTx.amount)) return;
 
-    const transaction: Transaction = {
-      id: Date.now().toString(),
-      title: modalType === 'in' ? `${newTx.memberName} — ${newTx.description}` : newTx.title,
-      memberName: modalType === 'in' ? newTx.memberName : undefined,
-      description: modalType === 'in' ? newTx.description : newTx.title,
-      amount: parseFloat(newTx.amount),
-      type: modalType,
-      date: new Date().toISOString(),
-      category: modalType === 'in' ? 'Iuran' : 'Biaya Operasional'
-    };
+    const path = 'transactions';
+    try {
+      await addDoc(collection(db, path), {
+        title: modalType === 'in' ? `${newTx.memberName} — ${newTx.description}` : newTx.title,
+        amount: parseFloat(newTx.amount),
+        type: modalType,
+        date: new Date().toISOString(),
+        category: modalType === 'in' ? 'Iuran' : 'Biaya Operasional',
+        uid: user.uid
+      });
 
-    setTransactions([transaction, ...transactions]);
-    setIsModalOpen(false);
-    setNewTx({ title: '', memberName: '', description: '', amount: '', category: 'Iuran' });
+      setIsModalOpen(false);
+      setNewTx({ title: '', memberName: '', description: '', amount: '', category: 'Iuran' });
+    } catch (error) {
+      handleFirestoreError(error, 'create', path);
+    }
   };
 
   const formatIDR = (amount: number) => {
@@ -122,8 +193,88 @@ export const FinanceVault: React.FC = () => {
     }).format(amount);
   };
 
+  if (authLoading) {
+    return (
+      <div className="flex items-center justify-center h-96">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+      </div>
+    );
+  }
+
+  if (!user || role !== 'admin') {
+    return (
+      <div className="flex flex-col items-center justify-center h-96 space-y-6">
+        <div className="w-20 h-20 bg-primary/10 rounded-full flex items-center justify-center text-primary">
+          <Receipt size={40} />
+        </div>
+        <div className="text-center space-y-2">
+          <h2 className="text-xl md:text-2xl font-bold font-serif italic">Akses Terbatas</h2>
+          <p className="text-on-surface-variant max-w-xs mx-auto">
+            {!user 
+              ? "Silakan masuk untuk mengelola keuangan organisasi Anda secara aman." 
+              : "Anda tidak memiliki izin untuk mengakses fitur keuangan."}
+          </p>
+        </div>
+        {!user && (
+          <button 
+            onClick={loginWithGoogle}
+            className="px-8 py-4 bg-primary text-on-primary rounded-2xl font-bold flex items-center gap-3 shadow-lg shadow-primary/20 active:scale-95 transition-all"
+          >
+            <LogIn size={20} />
+            Masuk dengan Google
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-10 animate-in fade-in duration-700">
+      {/* Filter Section */}
+      <section className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-surface-container-low p-6 rounded-3xl border border-outline-variant/20 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center text-primary">
+            <CalendarCheck size={20} />
+          </div>
+          <div>
+            <h3 className="font-headline font-bold text-lg text-on-surface italic">Filter Rentang Waktu</h3>
+            <p className="text-[10px] text-on-surface-variant font-black uppercase tracking-widest">Sesuaikan data keuangan yang ditampilkan</p>
+          </div>
+        </div>
+        
+        <div className="flex flex-wrap items-center gap-3">
+          <select 
+            value={filterRange}
+            onChange={(e) => setFilterRange(e.target.value as any)}
+            className="px-4 py-2.5 bg-surface-container-lowest rounded-xl border border-outline-variant/30 text-xs font-bold text-on-surface outline-none focus:ring-2 focus:ring-primary transition-all appearance-none cursor-pointer"
+          >
+            <option value="all">Semua Waktu</option>
+            <option value="this-month">Bulan Ini</option>
+            <option value="this-year">Tahun Ini</option>
+            <option value="last-year">Tahun Lalu</option>
+            <option value="custom">Rentang Kustom</option>
+          </select>
+
+          {filterRange === 'custom' && (
+            <div className="flex items-center gap-2 animate-in slide-in-from-right-4 duration-300">
+              <input 
+                type="date" 
+                value={customRange.start}
+                onChange={(e) => setCustomRange({ ...customRange, start: e.target.value })}
+                className="px-3 py-2 bg-surface-container-lowest rounded-xl border border-outline-variant/30 text-[10px] font-bold outline-none focus:ring-2 focus:ring-primary"
+              />
+              <span className="text-outline text-xs">s/d</span>
+              <input 
+                type="date" 
+                value={customRange.end}
+                onChange={(e) => setCustomRange({ ...customRange, end: e.target.value })}
+                className="px-3 py-2 bg-surface-container-lowest rounded-xl border border-outline-variant/30 text-[10px] font-bold outline-none focus:ring-2 focus:ring-primary"
+              />
+            </div>
+          )}
+        </div>
+      </section>
+
       {/* Total Kas Hero Section */}
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         <div className="lg:col-span-2 relative overflow-hidden rounded-3xl bg-on-surface p-10 text-white shadow-2xl">
@@ -159,7 +310,7 @@ export const FinanceVault: React.FC = () => {
         {/* Quick Actions */}
         <div className="bg-surface-container-low rounded-3xl p-8 border border-outline-variant/20 flex flex-col justify-between shadow-sm">
           <div className="flex justify-between items-start mb-6">
-            <h3 className="font-headline font-bold text-2xl text-on-surface italic">Aksi Cepat</h3>
+            <h3 className="font-headline font-bold text-xl md:text-2xl text-on-surface italic">Aksi Cepat</h3>
             <button className="p-2 rounded-full hover:bg-surface-container-high text-outline transition-colors">
               <MoreVertical size={20} />
             </button>
@@ -202,7 +353,7 @@ export const FinanceVault: React.FC = () => {
         {/* Revenue vs Expense Chart */}
         <div className="bg-surface-container-lowest rounded-3xl p-10 border border-outline-variant/20 shadow-sm">
           <div className="flex justify-between items-center mb-10">
-            <h3 className="font-headline font-bold text-2xl text-on-surface italic">Distribusi Alur Kas</h3>
+            <h3 className="font-headline font-bold text-xl md:text-2xl text-on-surface italic">Distribusi Alur Kas</h3>
             <div className="flex items-center gap-2 text-primary font-bold text-[10px] uppercase tracking-widest bg-primary-fixed/20 px-4 py-2 rounded-full">
               Data Real-time
             </div>
@@ -277,27 +428,33 @@ export const FinanceVault: React.FC = () => {
             <button className="text-primary font-black text-[10px] uppercase tracking-widest hover:underline">Arsip Lengkap</button>
           </div>
           <div className="space-y-4 max-h-[500px] overflow-y-auto pr-2 no-scrollbar">
-            {transactions.map((tx) => (
-              <div key={tx.id} className="bg-surface-container-lowest border border-outline-variant/15 p-5 rounded-2xl flex items-center justify-between hover:shadow-xl hover:scale-[1.01] transition-all cursor-pointer group">
-                <div className="flex items-center gap-5">
-                  <div className={cn(
-                    "w-12 h-12 rounded-xl border flex items-center justify-center transition-colors",
-                    tx.type === 'in' ? "bg-primary-container/10 text-primary-container border-primary-container/20" : "bg-secondary/10 text-secondary border-secondary/20"
-                  )}>
-                    {tx.type === 'in' ? <ChevronsUp size={24} /> : <ChevronsDown size={24} />}
+            {filteredTransactions.length > 0 ? (
+              filteredTransactions.map((tx) => (
+                <div key={tx.id} className="bg-surface-container-lowest border border-outline-variant/15 p-5 rounded-2xl flex items-center justify-between hover:shadow-xl hover:scale-[1.01] transition-all cursor-pointer group">
+                  <div className="flex items-center gap-5">
+                    <div className={cn(
+                      "w-12 h-12 rounded-xl border flex items-center justify-center transition-colors",
+                      tx.type === 'in' ? "bg-primary-container/10 text-primary-container border-primary-container/20" : "bg-secondary/10 text-secondary border-secondary/20"
+                    )}>
+                      {tx.type === 'in' ? <ChevronsUp size={24} /> : <ChevronsDown size={24} />}
+                    </div>
+                    <div>
+                      <p className="font-bold text-on-surface text-sm group-hover:text-primary transition-colors">{tx.title}</p>
+                      <p className="text-[10px] text-outline font-black uppercase tracking-widest mt-1">
+                        {new Date(tx.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })} • {new Date(tx.date).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="font-bold text-on-surface text-sm group-hover:text-primary transition-colors">{tx.title}</p>
-                    <p className="text-[10px] text-outline font-black uppercase tracking-widest mt-1">
-                      {new Date(tx.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })} • {new Date(tx.date).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
-                    </p>
-                  </div>
+                  <p className={cn("font-headline font-bold italic text-lg", tx.type === 'in' ? "text-primary-container" : "text-on-surface")}>
+                    {tx.type === 'in' ? '+' : '-'}{formatIDR(tx.amount)}
+                  </p>
                 </div>
-                <p className={cn("font-headline font-bold italic text-lg", tx.type === 'in' ? "text-primary-container" : "text-on-surface")}>
-                  {tx.type === 'in' ? '+' : '-'}{formatIDR(tx.amount)}
-                </p>
+              ))
+            ) : (
+              <div className="p-12 text-center bg-surface-container-low rounded-2xl border border-dashed border-outline-variant/20">
+                <p className="text-sm text-on-surface-variant italic">Tidak ada transaksi dalam rentang waktu ini.</p>
               </div>
-            ))}
+            )}
           </div>
         </div>
 
@@ -317,28 +474,12 @@ export const FinanceVault: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-outline-variant/5">
-                {[
-                  { name: "Bambang Pamungkas", initial: "BP", balance: "Rp 500.000", color: "bg-on-surface" },
-                  { name: "Rina Kartika", initial: "RK", balance: "Rp 250.000", color: "bg-primary-container" },
-                  { name: "Dedi Irwan", initial: "DI", balance: "Rp 750.000", color: "bg-secondary" },
-                ].map((row, i) => (
-                  <tr key={i} className="hover:bg-surface-container-low/50 transition-colors group">
-                    <td className="px-8 py-6">
-                      <div className="flex items-center gap-4">
-                        <div className={cn("w-10 h-10 rounded-xl flex items-center justify-center font-black text-white text-xs shadow-sm", row.color)}>
-                          {row.initial}
-                        </div>
-                        <span className="font-bold text-sm text-on-surface group-hover:text-primary transition-colors">{row.name}</span>
-                      </div>
-                    </td>
-                    <td className="px-8 py-6 text-right font-headline font-bold text-on-surface text-lg">{row.balance}</td>
-                    <td className="px-8 py-6 text-center">
-                      <button className="border-2 border-primary-container text-primary-container hover:bg-primary-container hover:text-on-surface px-5 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all active:scale-95">
-                        Ingatkan
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {/* Outstanding items would be calculated from member transactions in a real app */}
+                <tr>
+                  <td colSpan={3} className="px-8 py-20 text-center text-on-surface-variant font-serif italic">
+                    Tidak ada tunggakan iuran saat ini.
+                  </td>
+                </tr>
               </tbody>
             </table>
           </div>

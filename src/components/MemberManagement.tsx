@@ -1,8 +1,37 @@
-import React, { useState } from 'react';
-import { motion } from 'motion/react';
-import { Search, Verified, QrCode, Filter, UserCheck, GraduationCap, UserPlus, Heart, ShieldCheck, MapPin, Navigation, Loader2, X, CheckCircle2, Phone } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { Search, Verified, QrCode, Filter, UserCheck, GraduationCap, UserPlus, Heart, ShieldCheck, MapPin, Navigation, Loader2, X, CheckCircle2, Phone, LogIn, ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import { GoogleGenAI } from "@google/genai";
+import { db, collection, addDoc, onSnapshot, query, where, orderBy, useAuth, loginWithGoogle, updateDoc, doc, limit, startAfter, getDocs } from '../firebase';
+
+// Lazy Image Component for better scrolling performance
+const LazyImage = ({ src, alt, className }: { src: string, alt: string, className?: string }) => {
+  const [isLoaded, setIsLoaded] = useState(false);
+  const [error, setError] = useState(false);
+
+  return (
+    <div className={cn("relative overflow-hidden bg-surface-container-low", className)}>
+      <img
+        src={error ? `https://ui-avatars.com/api/?name=${encodeURIComponent(alt)}&background=random` : src}
+        alt={alt}
+        loading="lazy"
+        onLoad={() => setIsLoaded(true)}
+        onError={() => setError(true)}
+        className={cn(
+          "w-full h-full object-cover transition-all duration-700",
+          isLoaded ? "opacity-100 scale-100" : "opacity-0 scale-110"
+        )}
+        referrerPolicy="no-referrer"
+      />
+      {!isLoaded && !error && (
+        <div className="absolute inset-0 flex items-center justify-center">
+          <Loader2 className="w-6 h-6 animate-spin text-primary/20" />
+        </div>
+      )}
+    </div>
+  );
+};
 
 interface Member {
   id: string;
@@ -16,9 +45,12 @@ interface Member {
   img: string;
   address?: string;
   phone: string;
+  uid: string;
 }
 
 export const MemberManagement: React.FC = () => {
+  const { user, role, loading: authLoading } = useAuth();
+  const [members, setMembers] = useState<Member[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRole, setSelectedRole] = useState<string>('Semua');
   const [loadingId, setLoadingId] = useState<string | null>(null);
@@ -27,6 +59,14 @@ export const MemberManagement: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const itemsPerPage = 6;
+  
+  // Pagination & Pre-fetching state
+  const [hasMore, setHasMore] = useState(true);
+  const [lastDoc, setLastDoc] = useState<any>(null);
+  const [isFetching, setIsFetching] = useState(false);
+  const [prefetchedData, setPrefetchedData] = useState<Member[]>([]);
+  const [isPrefetching, setIsPrefetching] = useState(false);
+
   const [newMember, setNewMember] = useState({
     name: '',
     role: 'Aktif' as Member['role'],
@@ -37,13 +77,99 @@ export const MemberManagement: React.FC = () => {
 
   const roles = ['Semua', 'Aktif', 'Alumni', 'Orang Tua', 'Pembina'];
 
-  const [members, setMembers] = useState<Member[]>([
-    { id: '1', name: "Budi Santoso", role: "Aktif", dept: "Departemen Hubungan Internal", points: 850, events: 12, progress: 80, color: "bg-primary-fixed", img: "https://lh3.googleusercontent.com/aida-public/AB6AXuCAC3-FJtI_2x19-HJibNYnCL4Cp7vfuiGOv4wBo_iAswER3j6scmAbxBw_ewgyHk6do-ekIiiohGaivZjyAXzN7ofFf0mSfsGOGxV4RvMkXwFGkw7BerPvRnw_N89KMwVfE0rvvTIWb7gSyr-L5cQV5yw-X5iqyfxSLw2PHz1eMrVQJrAwX6T1PORAM6BfgJycTLuwe6kCfsePvxdeaVOs2aXyMKXYruKoDf69-wP5kpv015jmJgGG_lGGiq-FYgcFbQC6fMPSE0Af", address: "Jl. Merdeka No. 10, Jakarta", phone: "0812-3456-7890" },
-    { id: '2', name: "Siti Aminah", role: "Alumni", dept: "Mantan Ketua Teknologi", points: 1240, events: 45, progress: 100, color: "bg-surface-container-highest", img: "https://lh3.googleusercontent.com/aida-public/AB6AXuArEbYoGRpybAUc7w0OqDwjVoTFNprBCaoGsaLkE68KyEAiS-TImuSqpyoECJyGp_tI7EKDNzOGM6DcBwhffkPmijnCYkv15TvYvBCHWRqJdAZCSAJEJ8X_Qxnn1mKUxG7YJbnKHeDyb5YP5XgN7e7r23Z8A_MfgJUgrsCHb1PpShXn-BWkcRyLOHPlNGxz3miebTV2Jo1xcYb3tcSVxXEiDJX6Thr5CGCPSq6FPsHnFC33m0LN_a6vAWfTIOktMNnJTzENlhH0WKnn", phone: "0856-7890-1234" },
-    { id: '3', name: "Drs. Heru Prasetyo", role: "Pembina", dept: "Dewan Penasehat Organisasi", points: 5600, events: 120, progress: 100, color: "bg-secondary/20 text-secondary", img: "https://i.pravatar.cc/150?u=heru", phone: "0811-2233-4455" },
-    { id: '4', name: "Ibu Ratna Sari", role: "Orang Tua", dept: "Komunitas Orang Tua Mahasiswa", points: 450, events: 8, progress: 100, color: "bg-error/10 text-error", img: "https://i.pravatar.cc/150?u=ratna", phone: "0813-4455-6677" },
-    { id: '5', name: "Andi Wijaya", role: "Aktif", dept: "Departemen Humas", points: 320, events: 5, progress: 40, color: "bg-primary-fixed", img: "https://lh3.googleusercontent.com/aida-public/AB6AXuCh6DMzaviPRCrb0S_wDcHgRkZXmkurBcPxpUWG1_X4KXQzwUYQmFG6ZQshfFu9x858ymLXVT3Gf68lL6eWrF4m3GbXPQGKqqKI5snESwk8mpKgvfUb87udmuC5VBB89ZjL-7rDTIHkKE4IRkOl3LPJLrBG1S6EhmbGpZu7R8HUKZLStxfvX0t0YZ08mlQ7y8HH8Z3zwYSgzEH_pW2o16DSZyJxYrAQVy7A2k_K6qnGS8QcybllC6WOpCL2I1qzyWdsqFKlmSnXX_Xf", phone: "0821-9988-7766" },
-  ]);
+  const handleFirestoreError = (error: any, operationType: string, path: string | null) => {
+    const errInfo = {
+      error: error?.message || String(error),
+      operationType,
+      path,
+      authInfo: {
+        userId: user?.uid,
+        email: user?.email,
+      }
+    };
+    console.error('Firestore Error:', JSON.stringify(errInfo));
+  };
+
+  // Initial fetch and real-time listener for the first chunk
+  useEffect(() => {
+    if (!user) {
+      setMembers([]);
+      setLastDoc(null);
+      setHasMore(true);
+      return;
+    }
+
+    // We fetch a bit more than itemsPerPage to have some buffer
+    const q = query(
+      collection(db, 'members'), 
+      orderBy('name', 'asc'),
+      limit(itemsPerPage * 2)
+    );
+
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      const data = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      })) as Member[];
+      
+      setMembers(data);
+      if (snapshot.docs.length > 0) {
+        setLastDoc(snapshot.docs[snapshot.docs.length - 1]);
+      }
+      setHasMore(snapshot.docs.length === itemsPerPage * 2);
+    }, (error) => {
+      handleFirestoreError(error, 'list', 'members');
+    });
+
+    return unsubscribe;
+  }, [user]);
+
+  // Pre-fetching logic: Fetch next page when user is on current page
+  useEffect(() => {
+    const prefetchNext = async () => {
+      if (!user || isPrefetching || !hasMore || !lastDoc) return;
+      
+      // If we are approaching the end of our current loaded members
+      const currentMaxItems = currentPage * itemsPerPage;
+      if (members.length < currentMaxItems + itemsPerPage) {
+        setIsPrefetching(true);
+        try {
+          const nextQ = query(
+            collection(db, 'members'),
+            orderBy('name', 'asc'),
+            startAfter(lastDoc),
+            limit(itemsPerPage * 2)
+          );
+          
+          const snapshot = await getDocs(nextQ);
+          if (!snapshot.empty) {
+            const newData = snapshot.docs.map(doc => ({
+              id: doc.id,
+              ...doc.data()
+            })) as Member[];
+            
+            setMembers(prev => {
+              // Avoid duplicates
+              const existingIds = new Set(prev.map(m => m.id));
+              const filteredNew = newData.filter(m => !existingIds.has(m.id));
+              return [...prev, ...filteredNew];
+            });
+            
+            setLastDoc(snapshot.docs[snapshot.docs.length - 1]);
+            setHasMore(snapshot.docs.length === itemsPerPage * 2);
+          } else {
+            setHasMore(false);
+          }
+        } catch (error) {
+          handleFirestoreError(error, 'prefetch', 'members');
+        } finally {
+          setIsPrefetching(false);
+        }
+      }
+    };
+
+    prefetchNext();
+  }, [currentPage, members.length, lastDoc, hasMore, user]);
 
   const filteredMembers = members.filter(member => {
     const matchesSearch = member.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
@@ -54,17 +180,18 @@ export const MemberManagement: React.FC = () => {
   });
 
   // Pagination Logic
-  const totalPages = Math.ceil(filteredMembers.length / itemsPerPage);
+  const totalPages = Math.ceil(filteredMembers.length / itemsPerPage) + (hasMore ? 1 : 0);
   const startIndex = (currentPage - 1) * itemsPerPage;
   const paginatedMembers = filteredMembers.slice(startIndex, startIndex + itemsPerPage);
 
   const handlePageChange = (page: number) => {
+    if (page < 1 || (page > totalPages && !hasMore)) return;
     setCurrentPage(page);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 400, behavior: 'smooth' });
   };
 
   // Reset to first page when filters change
-  React.useEffect(() => {
+  useEffect(() => {
     setCurrentPage(1);
   }, [searchQuery, selectedRole]);
 
@@ -99,44 +226,82 @@ export const MemberManagement: React.FC = () => {
 
       const newAddress = response.text || "Alamat tidak ditemukan";
 
-      // 3. Update state
-      setMembers(prev => prev.map(m => 
-        m.id === memberId ? { ...m, address: newAddress } : m
-      ));
+      // 3. Update Firestore
+      await updateDoc(doc(db, 'members', memberId), {
+        address: newAddress
+      });
+
     } catch (error) {
       console.error("Error updating address:", error);
-      alert("Gagal mengambil lokasi. Pastikan izin GPS aktif.");
     } finally {
       setLoadingId(null);
     }
   };
 
-  const handleAddMember = (e: React.FormEvent) => {
+  const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newMember.name || !newMember.dept) return;
+    if (!user || !newMember.name || !newMember.dept) return;
 
-    const member: Member = {
-      id: Date.now().toString(),
-      name: newMember.name,
-      role: newMember.role,
-      dept: newMember.dept,
-      phone: newMember.phone,
-      points: 0,
-      events: 0,
-      progress: 0,
-      color: newMember.role === 'Aktif' ? "bg-primary-fixed" : 
-             newMember.role === 'Alumni' ? "bg-surface-container-highest" :
-             newMember.role === 'Pembina' ? "bg-secondary/20 text-secondary" : "bg-error/10 text-error",
-      img: newMember.img,
-    };
+    try {
+      await addDoc(collection(db, 'members'), {
+        name: newMember.name,
+        role: newMember.role,
+        dept: newMember.dept,
+        phone: newMember.phone,
+        points: 0,
+        events: 0,
+        progress: 0,
+        color: newMember.role === 'Aktif' ? "bg-primary-fixed" : 
+               newMember.role === 'Alumni' ? "bg-surface-container-highest" :
+               newMember.role === 'Pembina' ? "bg-secondary/20 text-secondary" : "bg-error/10 text-error",
+        img: newMember.img,
+        uid: user.uid
+      });
 
-    setMembers(prev => [member, ...prev]);
-    setIsAddModalOpen(false);
-    setNewMember({ name: '', role: 'Aktif', dept: '', phone: '', img: 'https://i.pravatar.cc/150?u=' + Date.now() });
-    
-    setShowSuccess(true);
-    setTimeout(() => setShowSuccess(false), 3000);
+      setIsAddModalOpen(false);
+      setNewMember({ name: '', role: 'Aktif', dept: '', phone: '', img: 'https://i.pravatar.cc/150?u=' + Date.now() });
+      
+      setShowSuccess(true);
+      setTimeout(() => setShowSuccess(false), 3000);
+    } catch (error) {
+      console.error("Error adding member:", error);
+    }
   };
+
+  if (authLoading) {
+    return (
+      <div className="flex items-center justify-center h-96">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+      </div>
+    );
+  }
+
+  if (!user || role !== 'admin') {
+    return (
+      <div className="flex flex-col items-center justify-center h-96 space-y-6">
+        <div className="w-20 h-20 bg-primary/10 rounded-full flex items-center justify-center text-primary">
+          <UserCheck size={40} />
+        </div>
+        <div className="text-center space-y-2">
+          <h2 className="text-2xl font-bold font-serif italic">Akses Terbatas</h2>
+          <p className="text-on-surface-variant max-w-xs mx-auto">
+            {!user 
+              ? "Silakan masuk untuk mengelola data anggota organisasi Anda secara aman." 
+              : "Anda tidak memiliki izin untuk mengakses fitur manajemen anggota."}
+          </p>
+        </div>
+        {!user && (
+          <button 
+            onClick={loginWithGoogle}
+            className="px-8 py-4 bg-primary text-on-primary rounded-2xl font-bold flex items-center gap-3 shadow-lg shadow-primary/20 active:scale-95 transition-all"
+          >
+            <LogIn size={20} />
+            Masuk dengan Google
+          </button>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-10 animate-in fade-in slide-in-from-right-4 duration-700">
@@ -145,21 +310,22 @@ export const MemberManagement: React.FC = () => {
         <div className="bg-gradient-to-br from-primary to-secondary rounded-3xl p-10 text-white shadow-2xl flex flex-col items-center gap-10 relative overflow-hidden border border-white/10">
           <div className="absolute top-0 right-0 w-80 h-80 bg-white/5 rounded-full -mr-20 -mt-20 blur-3xl"></div>
           <div className="text-center z-10 w-full">
-            <h2 className="font-headline text-4xl md:text-5xl font-bold tracking-tight mb-4 italic">ID Digital Saya</h2>
+            <h2 className="font-headline text-3xl md:text-5xl font-bold tracking-tight mb-4 italic">ID Digital Saya</h2>
             <p className="text-white/80 text-sm max-w-md mx-auto mb-10 leading-relaxed font-sans font-medium">
               Identitas digital resmi IMAKET. Gunakan QR ini untuk kehadiran acara dan identifikasi kurator.
             </p>
             <div className="flex flex-col items-center gap-5">
               <div className="w-24 h-24 rounded-full border-4 border-primary-fixed/30 bg-surface-container-highest overflow-hidden shadow-2xl">
                 <img 
-                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuC96SGtwemDinKXu_3TM97G40yPIALgT4MforZZY_8u8mid1uEFZ2hbTC3hKxueILwVV8juq0bHr6s5ft-f0loDTP2QUeia0f-_JwODKEVuxhLRyr2jMImoESD10BOg86aPzj_XlOu7bZQlJmZWOBYLHmBoIuFlXXZ3D7hJG0IKQMuoLM_ba5YdviU5aNZ0DZ7ieWo1HNu9vuCpclmJlr_AP-8-mpJ8LjcWZNkZge66VVhYrrLpLKlGXuiszPxFEfz_JZpwIy5QQkMY" 
+                  src={user.photoURL || "https://picsum.photos/seed/user/150/150"} 
                   alt="User" 
                   className="w-full h-full object-cover"
+                  referrerPolicy="no-referrer"
                 />
               </div>
               <div className="space-y-1">
-                <p className="font-serif text-2xl font-bold italic tracking-wide">Ahmad Fauzi</p>
-                <p className="text-xs opacity-70 tracking-[0.3em] font-sans font-black uppercase">IMKT-2023-0892</p>
+                <p className="font-serif text-xl md:text-2xl font-bold italic tracking-wide">{user.displayName || "Kurator IMAKET"}</p>
+                <p className="text-xs opacity-70 tracking-[0.3em] font-sans font-black uppercase">IMKT-{user.uid.slice(0, 4).toUpperCase()}-{user.uid.slice(-4).toUpperCase()}</p>
               </div>
             </div>
           </div>
@@ -323,7 +489,7 @@ export const MemberManagement: React.FC = () => {
           >
             <div className="flex justify-between items-start mb-8">
               <div className="w-20 h-20 rounded-2xl bg-surface-container-low overflow-hidden shadow-inner border border-outline-variant/10">
-                <img src={member.img} alt={member.name} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" />
+                <LazyImage src={member.img} alt={member.name} className="w-full h-full" />
               </div>
               <span className={cn("px-4 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-[0.2em] font-sans shadow-sm", member.color)}>
                 {member.role}
@@ -417,16 +583,16 @@ export const MemberManagement: React.FC = () => {
             disabled={currentPage === 1}
             className="p-4 bg-surface-container-high text-on-surface rounded-2xl disabled:opacity-30 disabled:cursor-not-allowed hover:bg-surface-container-highest transition-all active:scale-95"
           >
-            <Navigation size={20} className="-rotate-90" />
+            <ChevronLeft size={20} />
           </button>
           
-          <div className="flex items-center gap-2">
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar max-w-[200px] md:max-w-none">
+            {Array.from({ length: Math.min(totalPages, 10) }, (_, i) => i + 1).map((page) => (
               <button
                 key={page}
                 onClick={() => handlePageChange(page)}
                 className={cn(
-                  "w-12 h-12 rounded-2xl font-black text-sm transition-all active:scale-95",
+                  "w-12 h-12 shrink-0 rounded-2xl font-black text-sm transition-all active:scale-95",
                   currentPage === page
                     ? "bg-primary text-on-primary shadow-lg shadow-primary/20"
                     : "bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high"
@@ -435,14 +601,19 @@ export const MemberManagement: React.FC = () => {
                 {page}
               </button>
             ))}
+            {totalPages > 10 && <span className="text-outline px-2">...</span>}
           </div>
 
           <button
             onClick={() => handlePageChange(currentPage + 1)}
-            disabled={currentPage === totalPages}
+            disabled={currentPage === totalPages && !hasMore}
             className="p-4 bg-surface-container-high text-on-surface rounded-2xl disabled:opacity-30 disabled:cursor-not-allowed hover:bg-surface-container-highest transition-all active:scale-95"
           >
-            <Navigation size={20} className="rotate-90" />
+            {isPrefetching ? (
+              <Loader2 size={20} className="animate-spin" />
+            ) : (
+              <ChevronRight size={20} />
+            )}
           </button>
         </section>
       )}

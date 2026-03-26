@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion } from 'motion/react';
-import { Calendar as CalendarIcon, Plus, Clock, MapPin, Users, QrCode, ArrowRight, FileText, Award, Image, FileBarChart, Presentation, CheckCircle2, XCircle, TrendingUp, BarChart3, PieChart as PieChartIcon, Sparkles, Zap, Trophy, Target, Mic2, Globe, Coffee, Music, Heart, Leaf, Bell, BellRing } from 'lucide-react';
+import { Calendar as CalendarIcon, Plus, Clock, MapPin, Users, QrCode, ArrowRight, FileText, Award, Image, FileBarChart, Presentation, CheckCircle2, XCircle, TrendingUp, BarChart3, PieChart as PieChartIcon, Sparkles, Zap, Trophy, Target, Mic2, Globe, Coffee, Music, Heart, Leaf, Bell, BellRing, LogIn } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import { 
   BarChart, 
@@ -15,6 +15,7 @@ import {
   Cell,
   Legend
 } from 'recharts';
+import { db, collection, addDoc, onSnapshot, query, where, orderBy, useAuth, loginWithGoogle, doc, deleteDoc, getDocs, setDoc } from '../firebase';
 
 interface AgendaItem {
   id: string;
@@ -29,27 +30,23 @@ interface AgendaItem {
   icon?: any;
   category: string;
   fullDate: Date;
+  uid: string;
 }
 
 const CATEGORY_DATA = [
-  { name: 'Lokakarya', value: 12, color: '#3b82f6' },
-  { name: 'Seminar', value: 8, color: '#10b981' },
-  { name: 'Jejaring', value: 5, color: '#f59e0b' },
-  { name: 'Sosial', value: 3, color: '#ef4444' },
+  { name: 'Lokakarya', icon: Mic2 },
+  { name: 'Konferensi', icon: Globe },
+  { name: 'Sosial', icon: Coffee },
+  { name: 'Rapat', icon: Users },
+  { name: 'Lainnya', icon: Sparkles }
 ];
-
-const ATTENDANCE_DATA = [
-  { month: 'Jun', attendees: 450 },
-  { month: 'Jul', attendees: 520 },
-  { month: 'Agu', attendees: 380 },
-  { month: 'Sep', attendees: 610 },
-  { month: 'Okt', attendees: 750 },
-  { month: 'Nov', attendees: 890 },
-];
+const ATTENDANCE_DATA: any[] = [];
 
 export const EventsHub: React.FC = () => {
+  const { user, role, loading: authLoading } = useAuth();
+  const [agenda, setAgenda] = useState<AgendaItem[]>([]);
   const [featuredRegistered, setFeaturedRegistered] = useState(false);
-  const [featuredCount, setFeaturedCount] = useState(42);
+  const [featuredCount, setFeaturedCount] = useState(0);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [isNotificationModalOpen, setIsNotificationModalOpen] = useState(false);
@@ -74,47 +71,158 @@ export const EventsHub: React.FC = () => {
     category: 'Lokakarya'
   });
 
-  const [agenda, setAgenda] = useState<AgendaItem[]>([
-    { id: '1', day: "15", month: "Nov", title: "Lokakarya Transformasi Digital", loc: "Lab Teknologi, Gedung B", current: 18, max: 25, label: "Peserta", registered: true, icon: Zap, category: 'Lokakarya', fullDate: new Date('2024-11-15') },
-    { id: '2', day: "22", month: "Nov", title: "Pengarahan Kepemimpinan Akhir Tahun", loc: "Daring • Zoom", current: 120, label: "Terdaftar", registered: false, icon: Award, category: 'Seminar', fullDate: new Date('2024-11-22') },
-    { id: '3', day: "04", month: "Des", title: "Hari Penghijauan Berkelanjutan", loc: "Taman Kota Utara", current: 54, label: "Relawan", registered: false, icon: Leaf, category: 'Sosial', fullDate: new Date('2024-12-04') },
-    { id: '4', day: "10", month: "Des", title: "Networking Night: Tech & Coffee", loc: "Starbucks Reserve", current: 30, max: 50, label: "Peserta", registered: false, icon: Coffee, category: 'Jejaring', fullDate: new Date('2024-12-10') },
-    { id: '5', day: "18", month: "Des", title: "Seminar Keamanan Siber 2024", loc: "Aula Serbaguna", current: 85, label: "Terdaftar", registered: true, icon: Globe, category: 'Seminar', fullDate: new Date('2024-12-18') },
-    { id: '6', day: "22", month: "Des", title: "Konser Amal Akhir Tahun", loc: "Teater Terbuka", current: 210, label: "Penonton", registered: false, icon: Music, category: 'Sosial', fullDate: new Date('2024-12-22') },
-    { id: '7', day: "28", month: "Des", title: "Workshop Fotografi Alam", loc: "Taman Nasional", current: 15, max: 20, label: "Peserta", registered: false, icon: Image, category: 'Lokakarya', fullDate: new Date('2024-12-28') },
-    { id: '8', day: "05", month: "Jan", title: "Webinar Tren AI 2025", loc: "Daring • Google Meet", current: 340, label: "Terdaftar", registered: true, icon: Sparkles, category: 'Seminar', fullDate: new Date('2025-01-05') },
-    { id: '9', day: "12", month: "Jan", title: "Turnamen E-Sports Komunitas", loc: "Gaming Hub Center", current: 64, max: 64, label: "Pemain", registered: false, icon: Trophy, category: 'Sosial', fullDate: new Date('2025-01-12') },
-  ]);
-
-  const handleCreateEvent = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newEvent.title || !newEvent.date) return;
-
-    const dateObj = new Date(newEvent.date);
-    const day = dateObj.getDate().toString().padStart(2, '0');
-    const month = dateObj.toLocaleString('default', { month: 'short' });
-
-    const item: AgendaItem = {
-      id: Date.now().toString(),
-      day,
-      month,
-      title: newEvent.title,
-      loc: newEvent.location,
-      current: 0,
-      label: "Terdaftar",
-      registered: false,
-      icon: CalendarIcon,
-      category: newEvent.category,
-      fullDate: dateObj
+  const stats = useMemo(() => {
+    const totalAttendees = agenda.reduce((acc, item) => acc + item.current, 0);
+    const totalEvents = agenda.length;
+    const registrationRate = totalEvents > 0 ? (agenda.filter(a => a.registered).length / totalEvents * 100).toFixed(1) : "0";
+    
+    return {
+      totalAttendees,
+      totalEvents,
+      registrationRate
     };
+  }, [agenda]);
 
-    setAgenda([item, ...agenda]);
-    setShowSuccess(true);
-    setTimeout(() => {
-      setShowSuccess(false);
+  const handleFirestoreError = (error: any, operationType: string, path: string | null) => {
+    const errInfo = {
+      error: error?.message || String(error),
+      operationType,
+      path,
+      authInfo: {
+        userId: user?.uid,
+        email: user?.email,
+        emailVerified: user?.emailVerified,
+        isAnonymous: user?.isAnonymous,
+        tenantId: user?.tenantId,
+        providerInfo: user?.providerData.map(provider => ({
+          providerId: provider.providerId,
+          displayName: provider.displayName,
+          email: provider.email,
+          photoUrl: provider.photoURL
+        })) || []
+      }
+    };
+    console.error('Firestore Error:', JSON.stringify(errInfo));
+    // Don't throw here to avoid crashing the whole component, but log it clearly
+  };
+
+  const categoryData = useMemo(() => {
+    const counts: Record<string, number> = {};
+    agenda.forEach(item => {
+      counts[item.category] = (counts[item.category] || 0) + 1;
+    });
+    const colors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
+    return Object.entries(counts).map(([name, value], i) => ({
+      name,
+      value,
+      color: colors[i % colors.length]
+    }));
+  }, [agenda]);
+
+  const attendanceData = useMemo(() => {
+    const monthlyAttendance: Record<string, number> = {};
+    agenda.forEach(item => {
+      const month = item.fullDate.toLocaleString('default', { month: 'short' });
+      monthlyAttendance[month] = (monthlyAttendance[month] || 0) + item.current;
+    });
+    return Object.entries(monthlyAttendance).map(([month, attendees]) => ({
+      month,
+      attendees
+    }));
+  }, [agenda]);
+
+  const featuredEvent = useMemo(() => {
+    return agenda.length > 0 ? agenda[0] : null;
+  }, [agenda]);
+
+  useEffect(() => {
+    if (!user) {
+      setAgenda([]);
+      return;
+    }
+
+    const q = query(collection(db, 'events'), orderBy('date', 'asc'));
+
+    const unsubscribe = onSnapshot(q, async (snapshot) => {
+      try {
+        const eventsData = await Promise.all(snapshot.docs.map(async (eventDoc) => {
+          const data = eventDoc.data();
+          const dateObj = new Date(data.date);
+          
+          // Check if user is registered
+          let isRegistered = false;
+          let registrationCount = 0;
+
+          try {
+            const regQuery = query(
+              collection(db, `events/${eventDoc.id}/registrations`),
+              where('uid', '==', user.uid)
+            );
+            const regSnap = await getDocs(regQuery);
+            isRegistered = !regSnap.empty;
+
+            // Get total registrations count
+            const allRegSnap = await getDocs(collection(db, `events/${eventDoc.id}/registrations`));
+            registrationCount = allRegSnap.size;
+          } catch (err) {
+            handleFirestoreError(err, 'get', `events/${eventDoc.id}/registrations`);
+          }
+
+          return {
+            id: eventDoc.id,
+            day: dateObj.getDate().toString().padStart(2, '0'),
+            month: dateObj.toLocaleString('default', { month: 'short' }),
+            title: data.title,
+            loc: data.location,
+            current: registrationCount,
+            max: data.max || 100,
+            label: "Peserta",
+            registered: isRegistered,
+            category: data.category || 'Lainnya',
+            fullDate: dateObj,
+            uid: data.uid
+          } as AgendaItem;
+        }));
+        setAgenda(eventsData);
+      } catch (err) {
+        handleFirestoreError(err, 'list', 'events');
+      }
+    }, (error) => {
+      handleFirestoreError(error, 'list', 'events');
+    });
+
+    return unsubscribe;
+  }, [user]);
+
+  const handleCreateEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !newEvent.title || !newEvent.date) return;
+
+    try {
+      await addDoc(collection(db, 'events'), {
+        ...newEvent,
+        date: new Date(newEvent.date).toISOString(),
+        uid: user.uid,
+        current: 0,
+        max: 100
+      });
+
       setIsModalOpen(false);
-      setNewEvent({ title: '', date: '', time: '', location: '', description: '', banner: '', category: 'Lokakarya' });
-    }, 2000);
+      setNewEvent({
+        title: '',
+        date: '',
+        time: '',
+        location: '',
+        description: '',
+        banner: '',
+        category: 'Lokakarya'
+      });
+      
+      setShowSuccess(true);
+      setTimeout(() => setShowSuccess(false), 3000);
+    } catch (error) {
+      console.error("Error creating event:", error);
+    }
   };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -129,27 +237,59 @@ export const EventsHub: React.FC = () => {
   };
 
   const toggleFeaturedRegistration = () => {
-    if (featuredRegistered) {
-      setFeaturedCount(prev => prev - 1);
-    } else {
-      setFeaturedCount(prev => prev + 1);
-    }
+    // This would need a specific featured event ID in a real app
     setFeaturedRegistered(!featuredRegistered);
   };
 
-  const toggleAgendaRegistration = (id: string) => {
-    setAgenda(prev => prev.map(item => {
-      if (item.id === id) {
-        const newRegistered = !item.registered;
-        return {
-          ...item,
-          registered: newRegistered,
-          current: newRegistered ? item.current + 1 : item.current - 1
-        };
+  const toggleAgendaRegistration = async (id: string) => {
+    if (!user) return;
+    const item = agenda.find(a => a.id === id);
+    if (!item) return;
+
+    try {
+      const regRef = doc(db, `events/${id}/registrations`, user.uid);
+      if (item.registered) {
+        await deleteDoc(regRef);
+      } else {
+        await setDoc(regRef, {
+          eventId: id,
+          uid: user.uid,
+          timestamp: new Date().toISOString()
+        });
       }
-      return item;
-    }));
+    } catch (error) {
+      console.error("Error toggling registration:", error);
+    }
   };
+
+  if (authLoading) {
+    return (
+      <div className="flex items-center justify-center h-96">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="flex flex-col items-center justify-center h-96 space-y-6">
+        <div className="w-20 h-20 bg-primary/10 rounded-full flex items-center justify-center text-primary">
+          <CalendarIcon size={40} />
+        </div>
+        <div className="text-center space-y-2">
+          <h2 className="text-2xl font-bold font-serif italic">Akses Terbatas</h2>
+          <p className="text-on-surface-variant max-w-xs mx-auto">Silakan masuk untuk melihat dan mendaftar acara organisasi Anda.</p>
+        </div>
+        <button 
+          onClick={loginWithGoogle}
+          className="px-8 py-4 bg-primary text-on-primary rounded-2xl font-bold flex items-center gap-3 shadow-lg shadow-primary/20 active:scale-95 transition-all"
+        >
+          <LogIn size={20} />
+          Masuk dengan Google
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-700">
@@ -158,7 +298,7 @@ export const EventsHub: React.FC = () => {
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
           <div>
             <span className="text-primary font-bold tracking-[0.2em] text-[10px] uppercase mb-2 block font-sans">Portal Organisasi</span>
-            <h1 className="text-4xl md:text-6xl font-medium text-on-surface tracking-tight leading-none italic">Pusat Kegiatan & Acara</h1>
+            <h1 className="text-3xl md:text-6xl font-medium text-on-surface tracking-tight leading-none italic">Pusat Kegiatan & Acara</h1>
           </div>
           <div className="flex gap-3">
             <button 
@@ -596,29 +736,35 @@ export const EventsHub: React.FC = () => {
         <div className="lg:col-span-8 bg-surface-container-lowest rounded-2xl p-1.5 flex flex-col group overflow-hidden border border-outline-variant/10 shadow-sm">
           <div className="relative h-64 md:h-96 w-full rounded-xl overflow-hidden">
             <img 
-              src="https://lh3.googleusercontent.com/aida-public/AB6AXuDAGEH5Sllj3eTB8deKj_eEhYtKk0VKg42HeiYN3Voj-9Wpewyaj28LSNQx6-BWJcNKAxRgmi0rnUcesCMxtwomy62h2RVmDfqc-3C2ffFB3Mr4aVQ2grpfeSZ_TSKhprf5K_YolsJhSCCuxTzxLSbsndZOaZDm_vCszk3nlbUAkGEFzr5t2wjD4jSTYa8_1xC2_V3NKZTzvEQ1Ktmf1B0SpwpdYvPoLBRY8Cu-Urlo8hWKHQvHmPULOm-cLSJUsqEtRikmcOe6QdG6" 
+              src={featuredEvent?.banner || "https://picsum.photos/seed/event/1920/1080"} 
               alt="Featured Event" 
               className="w-full h-full object-cover transition-transform duration-1000 group-hover:scale-105"
+              referrerPolicy="no-referrer"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-on-surface/90 via-on-surface/30 to-transparent"></div>
             <div className="absolute bottom-8 left-8 right-8">
               <div className="flex gap-2 mb-4">
-                <span className="px-3 py-1 bg-primary-container text-on-primary-container text-[10px] font-bold uppercase tracking-wider rounded-full">Segera Hadir</span>
+                <span className="px-3 py-1 bg-primary-container text-on-primary-container text-[10px] font-bold uppercase tracking-wider rounded-full">
+                  {featuredEvent ? 'Segera Hadir' : 'Belum Ada Acara'}
+                </span>
                 <span className={cn(
                   "px-3 py-1 backdrop-blur-md text-white text-[10px] font-bold uppercase tracking-wider rounded-full transition-colors",
-                  featuredRegistered ? "bg-primary/40" : "bg-white/20"
+                  featuredEvent?.registered ? "bg-primary/40" : "bg-white/20"
                 )}>
-                  {featuredCount} Terdaftar {featuredRegistered && "• Anda"}
+                  {featuredEvent?.current || 0} Terdaftar {featuredEvent?.registered && "• Anda"}
                 </span>
               </div>
               <h2 className="text-3xl md:text-4xl font-serif font-bold text-white mb-3 italic flex items-center gap-3">
                 <CalendarIcon className="text-primary-container shrink-0" size={24} />
                 <Sparkles className="text-primary-container shrink-0" size={32} />
-                KTT Inovasi Kuartalan 2024
+                {featuredEvent?.title || "Mulai Buat Acara Organisasi"}
               </h2>
               <div className="flex flex-wrap items-center gap-6 text-white/80 text-sm font-sans">
-                <span className="flex items-center gap-2"><Clock size={16} className="text-primary-container" /> 12 Nov • 09:00</span>
-                <span className="flex items-center gap-2"><MapPin size={16} className="text-primary-container" /> Auditorium Utama</span>
+                <span className="flex items-center gap-2">
+                  <Clock size={16} className="text-primary-container" /> 
+                  {featuredEvent ? featuredEvent.fullDate.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) : '--'} • {featuredEvent ? featuredEvent.fullDate.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '--:--'}
+                </span>
+                <span className="flex items-center gap-2"><MapPin size={16} className="text-primary-container" /> {featuredEvent?.loc || "Lokasi TBD"}</span>
               </div>
             </div>
           </div>
@@ -631,39 +777,42 @@ export const EventsHub: React.FC = () => {
                     src={`https://i.pravatar.cc/100?img=${i + 10}`} 
                     alt="Attendee" 
                     className="w-10 h-10 rounded-full border-2 border-surface-container-lowest shadow-sm"
+                    referrerPolicy="no-referrer"
                   />
                 ))}
                 <div className="w-10 h-10 rounded-full border-2 border-surface-container-lowest bg-primary-fixed flex items-center justify-center text-xs font-bold text-primary shadow-sm">
-                  +{featuredCount - 3}
+                  +{Math.max(0, (featuredEvent?.current || 0) - 3)}
                 </div>
               </div>
               <span className="text-xs font-bold text-secondary uppercase tracking-widest">Peserta</span>
             </div>
             <div className="flex gap-3 w-full sm:w-auto">
-              <button 
-                onClick={toggleFeaturedRegistration}
-                className={cn(
-                  "flex-1 sm:flex-none px-8 py-3.5 rounded-xl font-bold flex items-center justify-center gap-3 transition-all active:scale-95 shadow-md",
-                  featuredRegistered 
-                    ? "bg-surface-container-high text-on-surface hover:bg-error/10 hover:text-error" 
-                    : "bg-primary text-on-primary hover:opacity-90"
-                )}
-              >
-                {featuredRegistered ? (
-                  <>
-                    <CheckCircle2 size={20} className="group-hover:hidden" />
-                    <XCircle size={20} className="hidden group-hover:block" />
-                    <span className="group-hover:hidden">Terdaftar</span>
-                    <span className="hidden group-hover:block">Batalkan Pendaftaran</span>
-                  </>
-                ) : (
-                  <>
-                    <Plus size={20} />
-                    Daftar Sekarang
-                  </>
-                )}
-              </button>
-              {featuredRegistered && (
+              {featuredEvent && (
+                <button 
+                  onClick={() => toggleAgendaRegistration(featuredEvent.id)}
+                  className={cn(
+                    "flex-1 sm:flex-none px-8 py-3.5 rounded-xl font-bold flex items-center justify-center gap-3 transition-all active:scale-95 shadow-md",
+                    featuredEvent.registered 
+                      ? "bg-surface-container-high text-on-surface hover:bg-error/10 hover:text-error" 
+                      : "bg-primary text-on-primary hover:opacity-90"
+                  )}
+                >
+                  {featuredEvent.registered ? (
+                    <>
+                      <CheckCircle2 size={20} className="group-hover:hidden" />
+                      <XCircle size={20} className="hidden group-hover:block" />
+                      <span className="group-hover:hidden">Terdaftar</span>
+                      <span className="hidden group-hover:block">Batalkan Pendaftaran</span>
+                    </>
+                  ) : (
+                    <>
+                      <Plus size={20} />
+                      Daftar Sekarang
+                    </>
+                  )}
+                </button>
+              )}
+              {featuredEvent?.registered && (
                 <button className="bg-primary-container text-on-primary-container p-3.5 rounded-xl font-bold flex items-center justify-center gap-3 transition-all hover:brightness-105 active:scale-95 shadow-md">
                   <QrCode size={20} />
                 </button>
@@ -722,27 +871,26 @@ export const EventsHub: React.FC = () => {
                 <Users size={24} />
               </div>
               <p className="text-[10px] font-bold text-on-surface-variant uppercase tracking-[0.2em] mb-2 font-sans">Total Peserta</p>
-              <h4 className="text-4xl font-serif font-bold text-on-surface italic">3,624</h4>
+              <h4 className="text-4xl font-serif font-bold text-on-surface italic">{stats.totalAttendees.toLocaleString()}</h4>
             </div>
             <div className="mt-6 flex items-center gap-2 text-emerald-600 font-bold text-sm">
               <TrendingUp size={16} />
-              <span>+12.5% dari bulan lalu</span>
+              <span>Data Real-time</span>
             </div>
           </div>
 
-          {/* Completion Rate Stat */}
+          {/* Participation Rate Stat */}
           <div className="bg-surface-container-low p-8 rounded-2xl border border-outline-variant/5 flex flex-col justify-between">
             <div>
               <div className="w-12 h-12 bg-secondary/10 rounded-xl flex items-center justify-center text-secondary mb-6">
                 <CheckCircle2 size={24} />
               </div>
-              <p className="text-[10px] font-bold text-on-surface-variant uppercase tracking-[0.2em] mb-2 font-sans">Tingkat Penyelesaian</p>
-              <h4 className="text-4xl font-serif font-bold text-on-surface italic">94.2%</h4>
+              <p className="text-[10px] font-bold text-on-surface-variant uppercase tracking-[0.2em] mb-2 font-sans">Tingkat Partisipasi Anda</p>
+              <h4 className="text-4xl font-serif font-bold text-on-surface italic">{stats.registrationRate}%</h4>
             </div>
-            <div className="mt-6">
-              <div className="h-2 w-full bg-surface-container-high rounded-full overflow-hidden">
-                <div className="h-full bg-secondary w-[94.2%] rounded-full"></div>
-              </div>
+            <div className="mt-6 flex items-center gap-2 text-emerald-600 font-bold text-sm">
+              <TrendingUp size={16} />
+              <span>Dari {stats.totalEvents} Acara</span>
             </div>
           </div>
 
@@ -768,7 +916,7 @@ export const EventsHub: React.FC = () => {
             </div>
             <div className="h-[300px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={ATTENDANCE_DATA}>
+                <BarChart data={attendanceData}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
                   <XAxis 
                     dataKey="month" 
@@ -801,7 +949,7 @@ export const EventsHub: React.FC = () => {
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
-                    data={CATEGORY_DATA}
+                    data={categoryData}
                     cx="50%"
                     cy="50%"
                     innerRadius={60}
@@ -809,7 +957,7 @@ export const EventsHub: React.FC = () => {
                     paddingAngle={5}
                     dataKey="value"
                   >
-                    {CATEGORY_DATA.map((entry, index) => (
+                    {categoryData.map((entry, index) => (
                       <Cell key={`cell-${index}`} fill={entry.color} />
                     ))}
                   </Pie>
@@ -827,27 +975,27 @@ export const EventsHub: React.FC = () => {
       {/* Upcoming Agenda */}
       <section>
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-8">
-          <h3 className="text-2xl font-serif font-medium italic tracking-tight">Agenda Mendatang</h3>
+          <h3 className="text-xl md:text-2xl font-serif font-medium italic tracking-tight">Agenda Mendatang</h3>
           
           <div className="flex flex-col md:flex-row items-start md:items-center gap-4">
-            <div className="flex items-center gap-2 bg-surface-container-low p-1.5 rounded-2xl border border-outline-variant/10">
+            <div className="flex items-center gap-2 bg-surface-container-low p-2 rounded-2xl border border-outline-variant/10 shadow-sm">
               <div className="flex items-center gap-2 px-3">
-                <CalendarIcon size={14} className="text-outline" />
+                <CalendarIcon size={16} className="text-primary/60" />
                 <input 
                   type="date" 
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="bg-transparent text-[10px] font-bold uppercase tracking-widest outline-none border-none focus:ring-0 p-0"
+                  className="bg-transparent text-xs font-medium outline-none border-none focus:ring-0 p-0 text-on-surface"
                 />
               </div>
-              <div className="w-px h-4 bg-outline-variant/20"></div>
+              <div className="w-px h-6 bg-outline-variant/20"></div>
               <div className="flex items-center gap-2 px-3">
-                <CalendarIcon size={14} className="text-outline" />
+                <CalendarIcon size={16} className="text-primary/60" />
                 <input 
                   type="date" 
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="bg-transparent text-[10px] font-bold uppercase tracking-widest outline-none border-none focus:ring-0 p-0"
+                  className="bg-transparent text-xs font-medium outline-none border-none focus:ring-0 p-0 text-on-surface"
                 />
               </div>
               {(startDate || endDate) && (
@@ -861,7 +1009,7 @@ export const EventsHub: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-2 overflow-x-auto pb-2 md:pb-0 no-scrollbar">
-              {['Semua', ...CATEGORY_DATA.map(c => c.name)].map((cat) => (
+              {['Semua', 'Lokakarya', 'Konferensi', 'Sosial', 'Rapat', 'Lainnya'].map((cat) => (
                 <button
                   key={cat}
                   onClick={() => setSelectedCategory(cat)}
@@ -883,8 +1031,22 @@ export const EventsHub: React.FC = () => {
           {agenda
             .filter(item => {
               const matchesCategory = selectedCategory === 'Semua' || item.category === selectedCategory;
-              const matchesDateRange = (!startDate || item.fullDate >= new Date(startDate)) && 
-                                       (!endDate || item.fullDate <= new Date(endDate));
+              
+              let matchesDateRange = true;
+              const eventTime = item.fullDate.getTime();
+              
+              if (startDate) {
+                const start = new Date(startDate);
+                start.setHours(0, 0, 0, 0);
+                if (eventTime < start.getTime()) matchesDateRange = false;
+              }
+              
+              if (endDate) {
+                const end = new Date(endDate);
+                end.setHours(23, 59, 59, 999);
+                if (eventTime > end.getTime()) matchesDateRange = false;
+              }
+              
               return matchesCategory && matchesDateRange;
             })
             .map((item) => (
@@ -939,7 +1101,7 @@ export const EventsHub: React.FC = () => {
       <section className="bg-surface-container-low rounded-3xl p-10 border border-outline-variant/10 shadow-sm">
         <div className="flex items-center gap-4 mb-10">
           <div className="w-1.5 h-10 bg-primary-container rounded-full"></div>
-          <h3 className="text-3xl font-serif font-medium italic tracking-tight">Arsip & Dokumentasi</h3>
+          <h3 className="text-2xl md:text-3xl font-serif font-medium italic tracking-tight">Arsip & Dokumentasi</h3>
         </div>
         <div className="flex lg:grid lg:grid-cols-3 gap-8 overflow-x-auto lg:overflow-x-visible pb-6 lg:pb-0 no-scrollbar -mx-6 px-6 lg:mx-0 lg:px-0">
           {[
@@ -968,34 +1130,35 @@ export const EventsHub: React.FC = () => {
         </div>
       </section>
 
-      {/* Create Event Form Section */}
-      <section className="bg-surface-container-lowest rounded-3xl p-10 border border-outline-variant/10 shadow-sm relative overflow-hidden">
-        {showSuccess && (
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="absolute inset-0 z-10 bg-primary/95 backdrop-blur-md flex flex-col items-center justify-center text-on-primary p-10 text-center"
-          >
-            <motion.div
-              initial={{ scale: 0 }}
-              animate={{ scale: 1 }}
-              transition={{ type: "spring", damping: 12 }}
+      {/* Create Event Form Section - Admin Only */}
+      {role === 'admin' && (
+        <section className="bg-surface-container-lowest rounded-3xl p-10 border border-outline-variant/10 shadow-sm relative overflow-hidden">
+          {showSuccess && (
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              className="absolute inset-0 z-10 bg-primary/95 backdrop-blur-md flex flex-col items-center justify-center text-on-primary p-10 text-center"
             >
-              <CheckCircle2 size={80} className="mb-6" />
+              <motion.div
+                initial={{ scale: 0 }}
+                animate={{ scale: 1 }}
+                transition={{ type: "spring", damping: 12 }}
+              >
+                <CheckCircle2 size={80} className="mb-6" />
+              </motion.div>
+              <h3 className="text-3xl md:text-4xl font-serif font-bold italic mb-2">Acara Berhasil Dibuat!</h3>
+              <p className="text-lg opacity-90 font-sans">Acara Anda telah dipublikasikan dan ditambahkan ke agenda.</p>
             </motion.div>
-            <h3 className="text-4xl font-serif font-bold italic mb-2">Acara Berhasil Dibuat!</h3>
-            <p className="text-lg opacity-90 font-sans">Acara Anda telah dipublikasikan dan ditambahkan ke agenda.</p>
-          </motion.div>
-        )}
+          )}
 
-        <div className="flex items-center gap-4 mb-10">
-          <div className="w-1.5 h-10 bg-primary rounded-full"></div>
-          <h3 className="text-3xl font-serif font-medium italic tracking-tight">Buat Acara Baru</h3>
-        </div>
-        
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
-          {/* Form Side */}
-          <div className="lg:col-span-7">
+          <div className="flex items-center gap-4 mb-10">
+            <div className="w-1.5 h-10 bg-primary rounded-full"></div>
+            <h3 className="text-2xl md:text-3xl font-serif font-medium italic tracking-tight">Buat Acara Baru</h3>
+          </div>
+          
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
+            {/* Form Side */}
+            <div className="lg:col-span-7">
             <form onSubmit={handleCreateEvent} className="grid grid-cols-1 md:grid-cols-2 gap-8">
               <div className="space-y-2 md:col-span-2">
                 <label className="text-[10px] font-black uppercase tracking-widest text-outline ml-1">Judul Acara</label>
@@ -1159,6 +1322,7 @@ export const EventsHub: React.FC = () => {
           </div>
         </div>
       </section>
+      )}
     </div>
   );
 };

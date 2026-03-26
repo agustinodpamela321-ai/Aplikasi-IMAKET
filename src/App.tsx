@@ -17,10 +17,12 @@ import { Notifications } from './components/Notifications';
 import { Verification } from './components/Verification';
 import { Screen } from './types';
 import { cn } from './lib/utils';
-import { X, User, Settings as SettingsIcon, Info, Bell, ShieldCheck, LogOut, ArrowUp } from 'lucide-react';
+import { X, User, Settings as SettingsIcon, Info, Bell, ShieldCheck, LogOut, ArrowUp, LogIn, Users, Calendar, Wallet, ClipboardList } from 'lucide-react';
 import { motion, AnimatePresence, useScroll } from 'motion/react';
+import { useAuth, logout, loginWithGoogle } from './firebase';
 
 export default function App() {
+  const { user, role, loading: authLoading } = useAuth();
   const [activeScreen, setActiveScreen] = useState<Screen>('home');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
@@ -28,20 +30,32 @@ export default function App() {
   const { scrollYProgress } = useScroll();
 
   useEffect(() => {
-    const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-    if (isTouchDevice) {
-      setIsBottomNavVisible(true);
-      return;
-    }
+    const checkMobile = () => {
+      const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+      const isMobileWidth = window.innerWidth < 768;
+      if (isTouchDevice || isMobileWidth) {
+        setIsBottomNavVisible(true);
+      }
+    };
+
+    checkMobile();
+    window.addEventListener('resize', checkMobile);
 
     const handleMouseMove = (e: MouseEvent) => {
+      const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+      const isMobileWidth = window.innerWidth < 768;
+      if (isTouchDevice || isMobileWidth) return;
+
       const threshold = 100;
       const isNearBottom = window.innerHeight - e.clientY < threshold;
       setIsBottomNavVisible(isNearBottom);
     };
 
     window.addEventListener('mousemove', handleMouseMove);
-    return () => window.removeEventListener('mousemove', handleMouseMove);
+    return () => {
+      window.removeEventListener('resize', checkMobile);
+      window.removeEventListener('mousemove', handleMouseMove);
+    };
   }, []);
 
   useEffect(() => {
@@ -60,7 +74,25 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleLogout = async () => {
+    try {
+      await logout();
+      setIsSidebarOpen(false);
+      setActiveScreen('home');
+    } catch (error) {
+      console.error("Logout error:", error);
+    }
+  };
+
   const renderScreen = () => {
+    if (authLoading) {
+      return (
+        <div className="flex items-center justify-center h-96">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+        </div>
+      );
+    }
+
     switch (activeScreen) {
       case 'home': return <CuratorHome />;
       case 'members': return <MemberManagement />;
@@ -77,11 +109,17 @@ export default function App() {
 
   const sidebarItems = [
     { id: 'home', label: 'Beranda', icon: User },
+    { id: 'members', label: 'Anggota', icon: Users, adminOnly: true },
+    { id: 'events', label: 'Kegiatan', icon: Calendar },
+    { id: 'finance', label: 'Keuangan', icon: Wallet, adminOnly: true },
+    { id: 'tasks', label: 'Tugas', icon: ClipboardList },
     { id: 'notifications', label: 'Notifikasi', icon: Bell },
-    { id: 'verification', label: 'Verifikasi Berkas', icon: ShieldCheck },
-    { id: 'about', label: 'Tentang IMAKET', icon: Info },
+    { id: 'verification', label: 'Verifikasi', icon: ShieldCheck },
+    { id: 'about', label: 'Tentang', icon: Info },
     { id: 'settings', label: 'Pengaturan', icon: SettingsIcon },
   ];
+
+  const filteredSidebarItems = sidebarItems.filter(item => !item.adminOnly || role === 'admin');
 
   const screenTitles: Record<Screen, string> = {
     home: "IMAKET",
@@ -124,7 +162,7 @@ export default function App() {
         <div className="flex justify-between items-center mb-12">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-primary-fixed flex items-center justify-center text-primary font-black">IM</div>
-            <span className="text-primary font-headline font-bold italic text-2xl">IMAKET</span>
+            <span className="text-primary font-headline font-bold italic text-xl md:text-2xl">IMAKET</span>
           </div>
           <button 
             onClick={() => setIsSidebarOpen(false)}
@@ -133,9 +171,26 @@ export default function App() {
             <X size={24} />
           </button>
         </div>
+
+        {user && (
+          <div className="mb-8 p-4 bg-surface-container-low rounded-3xl border border-outline-variant/10 flex items-center gap-4">
+            <div className="w-12 h-12 rounded-2xl overflow-hidden border-2 border-primary/20">
+              <img 
+                src={user.photoURL || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email}`} 
+                alt="Profile" 
+                className="w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+              />
+            </div>
+            <div className="flex-grow min-w-0">
+              <h4 className="font-bold font-serif italic text-on-surface truncate">{user.displayName}</h4>
+              <p className="text-[10px] text-outline font-black uppercase tracking-widest truncate">{user.email}</p>
+            </div>
+          </div>
+        )}
         
         <nav className="flex-grow space-y-2">
-          {sidebarItems.map((item) => (
+          {filteredSidebarItems.map((item) => (
             <button
               key={item.id}
               onClick={() => {
@@ -156,10 +211,26 @@ export default function App() {
         </nav>
         
         <div className="pt-8 border-t border-outline-variant/10">
-          <button className="w-full flex items-center gap-4 p-4 rounded-2xl text-error hover:bg-error/5 transition-all group">
-            <LogOut size={20} className="group-hover:-translate-x-1 transition-transform" />
-            <span className="font-sans text-sm uppercase tracking-widest font-bold">Keluar Akun</span>
-          </button>
+          {user ? (
+            <button 
+              onClick={handleLogout}
+              className="w-full flex items-center gap-4 p-4 rounded-2xl text-error hover:bg-error/5 transition-all group"
+            >
+              <LogOut size={20} className="group-hover:-translate-x-1 transition-transform" />
+              <span className="font-sans text-sm uppercase tracking-widest font-bold">Keluar Akun</span>
+            </button>
+          ) : (
+            <button 
+              onClick={() => {
+                loginWithGoogle();
+                setIsSidebarOpen(false);
+              }}
+              className="w-full flex items-center gap-4 p-4 rounded-2xl text-primary hover:bg-primary/5 transition-all group"
+            >
+              <LogIn size={20} className="group-hover:translate-x-1 transition-transform" />
+              <span className="font-sans text-sm uppercase tracking-widest font-bold">Masuk Akun</span>
+            </button>
+          )}
         </div>
       </aside>
 

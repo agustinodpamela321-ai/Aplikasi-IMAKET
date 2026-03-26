@@ -19,7 +19,7 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({ title = "IMAKET", onMenuCl
           >
             <Menu size={24} />
           </button>
-          <span className="text-primary font-headline font-bold italic tracking-tighter text-2xl">
+          <span className="text-primary font-headline font-bold italic tracking-tighter text-xl md:text-2xl">
             {title}
           </span>
         </div>

@@ -1,9 +1,30 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { History, Target, Eye, Users, Heart, ArrowRight } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
+import { db, collection, onSnapshot } from '../firebase';
 
 export const About: React.FC = () => {
+  const [stats, setStats] = useState({
+    totalMembers: 0,
+    totalEvents: 0,
+  });
+
+  useEffect(() => {
+    const unsubscribeMembers = onSnapshot(collection(db, 'members'), (snapshot) => {
+      setStats(prev => ({ ...prev, totalMembers: snapshot.size }));
+    });
+
+    const unsubscribeEvents = onSnapshot(collection(db, 'events'), (snapshot) => {
+      setStats(prev => ({ ...prev, totalEvents: snapshot.size }));
+    });
+
+    return () => {
+      unsubscribeMembers();
+      unsubscribeEvents();
+    };
+  }, []);
+
   return (
     <div className="space-y-12 animate-in fade-in duration-700 pb-20">
       {/* Hero Carousel Placeholder */}
@@ -27,7 +48,7 @@ export const About: React.FC = () => {
             <div className="w-12 h-12 rounded-2xl bg-primary-fixed flex items-center justify-center text-primary">
               <History size={24} />
             </div>
-            <h2 className="text-3xl font-bold font-serif italic tracking-tight">Sejarah Kami</h2>
+            <h2 className="text-2xl md:text-3xl font-bold font-serif italic tracking-tight">Sejarah Kami</h2>
           </div>
           <p className="text-on-surface-variant leading-relaxed font-sans font-medium">
             Ikatan Mahasiswa Keo Tengah (IMAKET) lahir dari semangat persaudaraan dan keinginan luhur untuk memajukan tanah kelahiran. Berawal dari diskusi kecil di Yogyakarta, kini IMAKET telah berkembang menjadi wadah intelektual bagi ratusan mahasiswa asal Keo Tengah di seluruh penjuru nusantara.
@@ -61,7 +82,7 @@ export const About: React.FC = () => {
           <div className="w-16 h-16 rounded-3xl bg-primary flex items-center justify-center text-on-primary shadow-lg shadow-primary/20">
             <Target size={32} />
           </div>
-          <h3 className="text-3xl font-bold font-serif italic tracking-tight">Visi</h3>
+          <h3 className="text-2xl md:text-3xl font-bold font-serif italic tracking-tight">Visi</h3>
           <p className="text-on-surface-variant font-sans font-medium leading-relaxed italic text-lg">
             "Menjadi pusat inkubasi intelektual mahasiswa Keo Tengah yang berintegritas, inovatif, dan berakar pada nilai-nilai luhur budaya lokal."
           </p>
@@ -71,7 +92,7 @@ export const About: React.FC = () => {
           <div className="w-16 h-16 rounded-3xl bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center text-white">
             <Heart size={32} />
           </div>
-          <h3 className="text-3xl font-bold font-serif italic tracking-tight">Misi</h3>
+          <h3 className="text-2xl md:text-3xl font-bold font-serif italic tracking-tight">Misi</h3>
           <ul className="space-y-4 font-sans font-medium text-white/80">
             <li className="flex gap-3"><span className="text-primary-fixed font-black">01.</span> Mempererat tali persaudaraan antar mahasiswa.</li>
             <li className="flex gap-3"><span className="text-primary-fixed font-black">02.</span> Mengembangkan potensi akademik dan non-akademik anggota.</li>
@@ -83,8 +104,8 @@ export const About: React.FC = () => {
       {/* Stats Section */}
       <section className="bg-surface-container-high rounded-[3rem] p-12 flex flex-wrap justify-around gap-12 text-center border border-outline-variant/10 shadow-sm">
         {[
-          { label: "Anggota Aktif", val: "1.2k+" },
-          { label: "Program Kerja", val: "48" },
+          { label: "Anggota Aktif", val: stats.totalMembers.toLocaleString() + "+" },
+          { label: "Program Kerja", val: stats.totalEvents.toLocaleString() },
           { label: "Alumni Sukses", val: "350+" },
           { label: "Mitra Strategis", val: "12" },
         ].map((stat, i) => (

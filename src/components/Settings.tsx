@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { User, Shield, History, Users, Target, CheckCircle, ChevronRight, Camera, FileText, Globe, Bell, Moon, Sun } from 'lucide-react';
+import { User, Shield, History, Users, Target, CheckCircle, ChevronRight, Camera, FileText, Globe, Bell, Moon, Sun, LogIn, LogOut, Settings as SettingsIcon } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
+import { useAuth, loginWithGoogle, logout, db, doc, onSnapshot, setDoc } from '../firebase';
 
 export const Settings: React.FC = () => {
+  const { user, loading: authLoading } = useAuth();
   const [isDarkMode, setIsDarkMode] = useState(() => {
     if (typeof window !== 'undefined') {
       return document.documentElement.classList.contains('dark') || localStorage.getItem('theme') === 'dark';
@@ -29,11 +31,40 @@ export const Settings: React.FC = () => {
     { icon: CheckCircle, label: "Verifikasi Status", desc: "Status legalitas dan sertifikasi" },
   ];
 
+  if (authLoading) {
+    return (
+      <div className="flex items-center justify-center h-96">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="flex flex-col items-center justify-center h-96 space-y-6">
+        <div className="w-20 h-20 bg-primary/10 rounded-full flex items-center justify-center text-primary">
+          <SettingsIcon size={40} />
+        </div>
+        <div className="text-center space-y-2">
+          <h2 className="text-xl md:text-2xl font-bold font-serif italic">Akses Terbatas</h2>
+          <p className="text-on-surface-variant max-w-xs mx-auto">Silakan masuk untuk mengakses pengaturan organisasi Anda.</p>
+        </div>
+        <button 
+          onClick={loginWithGoogle}
+          className="px-8 py-4 bg-primary text-on-primary rounded-2xl font-bold flex items-center gap-3 shadow-lg shadow-primary/20 active:scale-95 transition-all"
+        >
+          <LogIn size={20} />
+          Masuk dengan Google
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-10 animate-in fade-in duration-700 pb-20">
       {/* Header */}
       <section>
-        <h1 className="text-4xl font-medium text-on-surface tracking-tight italic mb-2">Pusat Kontrol</h1>
+        <h1 className="text-3xl md:text-4xl font-medium text-on-surface tracking-tight italic mb-2">Pusat Kontrol</h1>
         <p className="text-on-surface-variant font-sans font-medium">Kelola seluruh aspek digital IMAKET dalam satu tempat.</p>
       </section>
 

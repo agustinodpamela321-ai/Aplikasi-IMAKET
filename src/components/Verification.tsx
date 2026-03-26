@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
-import { Camera, Upload, CheckCircle2, AlertCircle, ChevronRight, ArrowLeft, FileText, User } from 'lucide-react';
+import { Camera, Upload, CheckCircle2, AlertCircle, ChevronRight, ArrowLeft, FileText, User, LogIn, ShieldCheck } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
+import { useAuth, loginWithGoogle, db, doc, setDoc } from '../firebase';
 
 export const Verification: React.FC = () => {
+  const { user, loading: authLoading } = useAuth();
   const [step, setStep] = useState(1);
   const [files, setFiles] = useState<{ photo: string | null; id: string | null }>({ photo: null, id: null });
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>, type: 'photo' | 'id') => {
     const file = e.target.files?.[0];
@@ -16,6 +19,56 @@ export const Verification: React.FC = () => {
       reader.readAsDataURL(file);
     }
   };
+
+  const handleSubmit = async () => {
+    if (!user || !files.photo || !files.id) return;
+    setIsSubmitting(true);
+    try {
+      // In a real app, we would upload to Firebase Storage
+      // For now, we'll just update the user's verification status in Firestore
+      await setDoc(doc(db, 'verifications', user.uid), {
+        uid: user.uid,
+        status: 'pending',
+        timestamp: new Date().toISOString(),
+        // photo: files.photo, // Base64 might be too large for Firestore
+        // id: files.id
+      });
+      setStep(3);
+    } catch (error) {
+      console.error("Error submitting verification:", error);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  if (authLoading) {
+    return (
+      <div className="flex items-center justify-center h-96">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="flex flex-col items-center justify-center h-96 space-y-6">
+        <div className="w-20 h-20 bg-primary/10 rounded-full flex items-center justify-center text-primary">
+          <ShieldCheck size={40} />
+        </div>
+        <div className="text-center space-y-2">
+          <h2 className="text-xl md:text-2xl font-bold font-serif italic">Akses Terbatas</h2>
+          <p className="text-on-surface-variant max-w-xs mx-auto">Silakan masuk untuk melakukan verifikasi berkas keanggotaan Anda.</p>
+        </div>
+        <button 
+          onClick={loginWithGoogle}
+          className="px-8 py-4 bg-primary text-on-primary rounded-2xl font-bold flex items-center gap-3 shadow-lg shadow-primary/20 active:scale-95 transition-all"
+        >
+          <LogIn size={20} />
+          Masuk dengan Google
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-10 animate-in fade-in duration-700 pb-20">
@@ -31,7 +84,7 @@ export const Verification: React.FC = () => {
           <ArrowLeft size={24} />
         </button>
         <div>
-          <h1 className="text-3xl font-medium text-on-surface tracking-tight italic">Verifikasi Berkas</h1>
+          <h1 className="text-2xl md:text-3xl font-medium text-on-surface tracking-tight italic">Verifikasi Berkas</h1>
           <p className="text-on-surface-variant text-xs font-sans font-medium uppercase tracking-widest">
             {step === 3 ? "Selesai" : `Langkah ${step} dari 2`}
           </p>
@@ -128,14 +181,14 @@ export const Verification: React.FC = () => {
             </div>
           </div>
           <button 
-            onClick={() => files.id && setStep(3)}
-            disabled={!files.id}
+            onClick={handleSubmit}
+            disabled={!files.id || isSubmitting}
             className={cn(
               "w-full py-4 rounded-2xl font-bold flex items-center justify-center gap-3 transition-all active:scale-95 shadow-lg",
-              files.id ? "bg-primary text-on-primary shadow-primary/20" : "bg-surface-container-highest text-outline cursor-not-allowed"
+              files.id && !isSubmitting ? "bg-primary text-on-primary shadow-primary/20" : "bg-surface-container-highest text-outline cursor-not-allowed"
             )}
           >
-            Kirim Berkas Verifikasi <ChevronRight size={20} />
+            {isSubmitting ? "Mengirim..." : "Kirim Berkas Verifikasi"} <ChevronRight size={20} />
           </button>
         </div>
       )}

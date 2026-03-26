@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
-import { Bell, Shield, MessageSquare, Calendar, Smartphone, Lock, ChevronRight } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Bell, Shield, MessageSquare, Calendar, Smartphone, Lock, ChevronRight, LogIn } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
+import { useAuth, loginWithGoogle, db, doc, onSnapshot, setDoc } from '../firebase';
 
 export const Notifications: React.FC = () => {
+  const { user, loading: authLoading } = useAuth();
   const [settings, setSettings] = useState({
     push: true,
     finance: true,
@@ -10,15 +12,65 @@ export const Notifications: React.FC = () => {
     messages: false,
   });
 
-  const toggle = (key: keyof typeof settings) => {
-    setSettings(prev => ({ ...prev, [key]: !prev[key] }));
+  useEffect(() => {
+    if (!user) return;
+
+    const unsubscribe = onSnapshot(doc(db, 'settings', user.uid), (doc) => {
+      if (doc.exists() && doc.data().notifications) {
+        setSettings(doc.data().notifications);
+      }
+    });
+
+    return () => unsubscribe();
+  }, [user]);
+
+  const toggle = async (key: keyof typeof settings) => {
+    if (!user) return;
+    const newSettings = { ...settings, [key]: !settings[key] };
+    setSettings(newSettings);
+    try {
+      await setDoc(doc(db, 'settings', user.uid), {
+        notifications: newSettings
+      }, { merge: true });
+    } catch (error) {
+      console.error("Error saving notification settings:", error);
+    }
   };
+
+  if (authLoading) {
+    return (
+      <div className="flex items-center justify-center h-96">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="flex flex-col items-center justify-center h-96 space-y-6">
+        <div className="w-20 h-20 bg-primary/10 rounded-full flex items-center justify-center text-primary">
+          <Bell size={40} />
+        </div>
+        <div className="text-center space-y-2">
+          <h2 className="text-xl md:text-2xl font-bold font-serif italic">Akses Terbatas</h2>
+          <p className="text-on-surface-variant max-w-xs mx-auto">Silakan masuk untuk mengatur notifikasi Anda.</p>
+        </div>
+        <button 
+          onClick={loginWithGoogle}
+          className="px-8 py-4 bg-primary text-on-primary rounded-2xl font-bold flex items-center gap-3 shadow-lg shadow-primary/20 active:scale-95 transition-all"
+        >
+          <LogIn size={20} />
+          Masuk dengan Google
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-10 animate-in fade-in duration-700 pb-20">
       {/* Header */}
       <section>
-        <h1 className="text-4xl font-medium text-on-surface tracking-tight italic mb-2">Notifikasi</h1>
+        <h1 className="text-3xl md:text-4xl font-medium text-on-surface tracking-tight italic mb-2">Notifikasi</h1>
         <p className="text-on-surface-variant font-sans font-medium">Atur bagaimana Anda menerima pembaruan dari IMAKET.</p>
       </section>
 
