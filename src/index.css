@@ -1,0 +1,75 @@
+@import url('https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&family=Manrope:wght@200..800&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-headline: "Newsreader", serif;
+  --font-body: "Manrope", sans-serif;
+
+  --color-primary: #735c00;
+  --color-primary-container: #d4af37;
+  --color-primary-fixed: #ffe088;
+  --color-on-primary-fixed: #241a00;
+  --color-on-primary: #ffffff;
+  
+  --color-secondary: #77574d;
+  --color-on-secondary: #ffffff;
+  
+  --color-background: #fcf9f4;
+  --color-surface: #fcf9f4;
+  --color-surface-container-low: #f6f3ee;
+  --color-surface-container: #f0ede9;
+  --color-surface-container-high: #ebe8e3;
+  --color-surface-container-highest: #e5e2dd;
+  --color-surface-container-lowest: #ffffff;
+  
+  --color-on-surface: #1c1c19;
+  --color-on-surface-variant: #4d4635;
+  --color-outline: #7f7663;
+  --color-outline-variant: #d0c5af;
+  
+  --color-error: #ba1a1a;
+}
+
+.dark {
+  --color-primary: #ffe088;
+  --color-primary-container: #584600;
+  --color-primary-fixed: #735c00;
+  --color-on-primary-fixed: #ffe088;
+  --color-on-primary: #3e3000;
+  
+  --color-secondary: #e7bdb1;
+  --color-on-secondary: #442a22;
+  
+  --color-background: #141310;
+  --color-surface: #141310;
+  --color-surface-container-low: #1c1b18;
+  --color-surface-container: #201f1c;
+  --color-surface-container-high: #2b2a26;
+  --color-surface-container-highest: #363430;
+  --color-surface-container-lowest: #0f0e0c;
+  
+  --color-on-surface: #e6e2da;
+  --color-on-surface-variant: #d0c5af;
+  --color-outline: #998f7a;
+  --color-outline-variant: #4d4635;
+  
+  --color-error: #ffb4ab;
+}
+
+@layer base {
+  body {
+    @apply bg-background text-on-surface font-body selection:bg-primary-fixed selection:text-on-primary-fixed;
+  }
+  
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-headline;
+  }
+}
+
+.motif-overlay {
+  background-image: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M30 0l5 15 15 5-15 5-5 15-5-15-15-5 15-5z' fill='%23735c00' fill-opacity='0.03'/%3E%3C/svg%3E");
+}
+
+.glass-panel {
+  @apply bg-surface/70 backdrop-blur-xl;
+}

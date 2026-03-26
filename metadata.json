@@ -1,0 +1,5 @@
+{
+  "name": "IMAKET Digital Portal",
+  "description": "A professional editorial-style portal for Ikatan Mahasiswa Keo Tengah, featuring event management, financial tracking, and member curation.",
+  "requestFramePermissions": ["geolocation"]
+}
